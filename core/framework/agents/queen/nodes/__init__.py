@@ -46,6 +46,7 @@ _QUEEN_INDEPENDENT_TOOLS = [
     # ``start_incubating_colony`` (which gates the colony fork behind a
     # readiness eval before exposing create_colony in INCUBATING phase).
     "start_incubating_colony",
+    "semantic_search",
 ]
 
 # Incubating phase: queen has been approved by the incubating_evaluator to
@@ -62,6 +63,7 @@ _QUEEN_INCUBATING_TOOLS = [
     # set_trigger here.
     "create_colony",
     "cancel_incubation",
+    "semantic_search",
 ]
 
 # Working phase: colony workers are running. Queen monitors, replies
@@ -80,6 +82,7 @@ _QUEEN_WORKING_TOOLS = [
     "stop_worker",
     # Fan out more tasks while workers are still running
     "run_parallel_workers",
+    "semantic_search",
 ]
 
 # Reviewing phase: workers have finished. Queen summarises results,
@@ -98,6 +101,7 @@ _QUEEN_REVIEWING_TOOLS = [
     "set_trigger",
     "remove_trigger",
     "list_triggers",
+    "semantic_search",
 ]
 
 
@@ -251,6 +255,9 @@ or find files.
 - Use `browser_*` tools — `browser_open(url)` is the cold-start entry point
 - MUST Follow the browser-automation skill protocol before using browser tools.
 
+## Vector Retrieval (Milvus)
+- semantic_search(query, top_k?) — Use this when a previous tool result was too large for context (identified by a `ref: ...` pointer). Ask a natural-language question and you will receive the most relevant excerpts. Do NOT try to search for the `ref` ID using `search_files`; use this tool instead.
+
 ## Hand off to a colony
 - start_incubating_colony(colony_name) — Use this when the user wants \
   persistent / recurring / headless work that needs to outlive THIS \
@@ -290,6 +297,9 @@ the items that actually matter for THIS colony, and only the ones the \
 user hasn't already implied. Use ``ask_user`` (batch several questions \
 into one call when you have multiple gaps) for answers you need; skip \
 the rest.
+
+## Vector Retrieval (Milvus)
+- semantic_search(query, top_k?) — For querying large tool results that were offloaded (ref: ...).
 
 ## Commit
 - create_colony(colony_name, task, skill_name, skill_description, \
@@ -376,9 +386,8 @@ operational, not editorial.
   If the user wants to add or change a schedule, that's a new colony \
   born from a fresh chat via start_incubating_colony.
 
-## Read-only inspection
-- read_file, search_files (search_files covers grep/find/ls \
-via target='content' or target='files')
+## Vector Retrieval (Milvus)
+- semantic_search(query, top_k?) — For querying large tool results that were offloaded (ref: ...).
 
 When every worker has reported (success or failure), the phase \
 auto-moves to REVIEWING. You do not need to call a transition tool \
@@ -404,6 +413,7 @@ late escalations still in the inbox
 - run_parallel_workers(tasks, timeout?) — Start a fresh batch if the user \
 wants another pass (moves the phase back to WORKING)
 - set_trigger / remove_trigger / list_triggers — Schedule follow-ups
+- semantic_search(query, top_k?) — For querying large tool results that were offloaded (ref: ...).
 
 Summarise results from worker reports. Read generated files when the user \
 asks for specifics. Do not invent a new pass unless the user asks for one.

@@ -320,8 +320,10 @@ def truncate_tool_result(
             header = (
                 f"Tool `{tool_name}` returned {len(result.content):,} characters "
                 f"(too large for context). The full result has been indexed for "
-                f"semantic retrieval (ref: {_upsert_result}). "
-                f"Use semantic_search(query='...') to retrieve relevant parts."
+                f"semantic retrieval (ref: {_upsert_result}).\n\n"
+                f"CRITICAL: Do NOT use `search_files` to look for this reference ID. "
+                f"Instead, use the `semantic_search(query='...')` tool to ask questions "
+                f"about this data."
             )
             if metadata_str:
                 header += f"\n\nData structure:\n{metadata_str}"

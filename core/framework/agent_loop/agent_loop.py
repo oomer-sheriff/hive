@@ -363,9 +363,19 @@ class AgentLoop(AgentProtocol):
         self._judge = judge
         self._config = config or LoopConfig()
         
-        # Auto-configure Milvus if environment variable is present and vector_store is not already set.
+        # Auto-configure Milvus if environment variable or configuration.json is present.
         import os
-        milvus_uri = os.environ.get("MILVUS_URI")
+        from framework.config import get_hive_config
+        
+        hive_cfg = get_hive_config()
+        storage_cfg = hive_cfg.get("storage", {})
+        
+        milvus_uri = os.environ.get("MILVUS_URI") or storage_cfg.get("milvus_uri")
+        
+        # Override max_tool_result_chars if set in config
+        if "max_tool_result_chars" in storage_cfg:
+            self._config.max_tool_result_chars = int(storage_cfg["max_tool_result_chars"])
+            
         if milvus_uri and not self._config.vector_store:
             try:
                 from framework.storage.vector_store import MilvusVectorStore
@@ -381,9 +391,9 @@ class AgentLoop(AgentProtocol):
                 self._config.vector_store = MilvusVectorStore(host=host, port=port)
                 logger.info("Auto-configured MilvusVectorStore at %s:%d", host, port)
             except ImportError:
-                logger.warning("MILVUS_URI is set but vector store dependencies are missing. Run `uv pip install '.[vector]'`")
+                logger.warning("Milvus is requested but dependencies are missing. Run `uv sync --extra vector`")
             except Exception as e:
-                logger.error("Failed to initialize MilvusVectorStore from MILVUS_URI: %s", e)
+                logger.error("Failed to initialize MilvusVectorStore: %s", e)
         self._tool_executor = tool_executor
         self._conversation_store = conversation_store
         self._injection_queue: asyncio.Queue[tuple[str, bool, list[dict[str, Any]] | None]] = asyncio.Queue()

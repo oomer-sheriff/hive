@@ -4190,5 +4190,18 @@ def register_queen_lifecycle_tools(
     registry.register("list_triggers", _list_triggers_tool, lambda inputs: list_triggers())
     tools_registered += 1
 
+    # --- semantic_search (framework-level) -------------------------------------
+    # Registered here so the orchestrator allowlist logic and phase
+    # partitioning see it as a first-class tool. Execution is handled
+    # centrally in AgentLoop.run().
+    from framework.agent_loop.internals.synthetic_tools import build_semantic_search_tool
+
+    registry.register(
+        "semantic_search",
+        build_semantic_search_tool(),
+        lambda inputs: "ERROR: semantic_search should be handled by AgentLoop",
+    )
+    tools_registered += 1
+
     logger.info("Registered %d queen lifecycle tools", tools_registered)
     return tools_registered
