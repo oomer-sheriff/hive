@@ -996,6 +996,7 @@ async def create_queen(
                 max_tokens=lc.get("max_tokens", _get_max_tokens()),
                 stream_id="queen",
                 execution_id=session.id,
+                session_id=session.id,
                 dynamic_tools_provider=phase_state.get_current_tools,
                 dynamic_prompt_provider=phase_state.get_static_prompt,
                 dynamic_prompt_suffix_provider=phase_state.get_dynamic_suffix,

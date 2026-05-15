@@ -173,6 +173,7 @@ class AgentContext:
 
     execution_id: str = ""
     run_id: str = ""
+    session_id: str = ""
 
     @property
     def effective_run_id(self) -> str | None:

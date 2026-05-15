@@ -68,6 +68,7 @@ from framework.agent_loop.internals.synthetic_tools import (
     build_ask_user_tool,
     build_escalate_tool,
     build_report_to_parent_tool,
+    build_semantic_search_tool,
     handle_report_to_parent,
 )
 from framework.agent_loop.internals.tool_input_coercer import coerce_tool_input
@@ -361,6 +362,28 @@ class AgentLoop(AgentProtocol):
         self._event_bus = event_bus
         self._judge = judge
         self._config = config or LoopConfig()
+        
+        # Auto-configure Milvus if environment variable is present and vector_store is not already set.
+        import os
+        milvus_uri = os.environ.get("MILVUS_URI")
+        if milvus_uri and not self._config.vector_store:
+            try:
+                from framework.storage.vector_store import MilvusVectorStore
+                # Basic URI parsing. Example: "http://localhost:19530" or "localhost:19530"
+                host = "localhost"
+                port = 19530
+                uri_clean = milvus_uri.replace("http://", "").replace("https://", "").split("/")[0]
+                if ":" in uri_clean:
+                    host, port_str = uri_clean.split(":", 1)
+                    port = int(port_str)
+                else:
+                    host = uri_clean
+                self._config.vector_store = MilvusVectorStore(host=host, port=port)
+                logger.info("Auto-configured MilvusVectorStore at %s:%d", host, port)
+            except ImportError:
+                logger.warning("MILVUS_URI is set but vector store dependencies are missing. Run `uv pip install '.[vector]'`")
+            except Exception as e:
+                logger.error("Failed to initialize MilvusVectorStore from MILVUS_URI: %s", e)
         self._tool_executor = tool_executor
         self._conversation_store = conversation_store
         self._injection_queue: asyncio.Queue[tuple[str, bool, list[dict[str, Any]] | None]] = asyncio.Queue()
@@ -646,6 +669,9 @@ class AgentLoop(AgentProtocol):
         # Only parallel workers (stream_id="worker:{uuid}") get report_to_parent.
         if isinstance(stream_id, str) and stream_id.startswith("worker:"):
             tools.append(build_report_to_parent_tool())
+        # If vector store is configured, provide semantic_search to retrieve large tool results.
+        if self._config.vector_store:
+            tools.append(build_semantic_search_tool())
 
         # Hide image-producing tools from text-only models so they never try
         # to call them. Avoids wasted turns + "screenshot failed" lessons
@@ -3200,6 +3226,46 @@ class AgentLoop(AgentProtocol):
                     # the next iteration exits with success.
                     self._report_terminated = True
 
+                elif tc.tool_name == "semantic_search":
+                    if not self._config.vector_store:
+                        result = ToolResult(
+                            tool_use_id=tc.tool_use_id,
+                            content="ERROR: Vector store is not configured for this session.",
+                            is_error=True,
+                        )
+                        results_by_id[tc.tool_use_id] = result
+                        continue
+
+                    query = tc.tool_input.get("query", "")
+                    top_k = tc.tool_input.get("top_k", 5)
+                    try:
+                        hits = await self._config.vector_store.search(
+                            session_id=ctx.session_id,
+                            query=query,
+                            top_k=top_k,
+                        )
+                        if not hits:
+                            content = f"No semantically relevant results found for '{query}'."
+                        else:
+                            parts = [f"Found {len(hits)} results for '{query}':\n"]
+                            for i, hit in enumerate(hits, 1):
+                                parts.append(f"--- Result {i} (score: {hit.score:.2f}, tool: {hit.tool_name}, ref: {hit.ref_id}) ---")
+                                parts.append(hit.chunk_text.strip())
+                            content = "\n".join(parts)
+                        result = ToolResult(
+                            tool_use_id=tc.tool_use_id,
+                            content=content,
+                            is_error=False,
+                        )
+                    except Exception as e:
+                        logger.error("semantic_search failed: %s", e)
+                        result = ToolResult(
+                            tool_use_id=tc.tool_use_id,
+                            content=f"ERROR during search: {e}",
+                            is_error=True,
+                        )
+                    results_by_id[tc.tool_use_id] = result
+
                 else:
                     # --- Real tool: check for truncated args, else queue ---
                     if "_raw" in tc.tool_input:
@@ -3415,7 +3481,7 @@ class AgentLoop(AgentProtocol):
                         result = _build_tool_error_result(tc, raw)
                     else:
                         result = raw
-                    results_by_id[tc.tool_use_id] = await self._truncate_tool_result(result, tc.tool_name)
+                    results_by_id[tc.tool_use_id] = await self._truncate_tool_result(ctx, result, tc.tool_name)
 
             # Phase 3: record results into conversation in original order,
             # build logged/real lists, and publish completed events.
@@ -3940,6 +4006,7 @@ class AgentLoop(AgentProtocol):
 
     async def _truncate_tool_result(
         self,
+        ctx: AgentContext,
         result: ToolResult,
         tool_name: str,
     ) -> ToolResult:
@@ -3963,26 +4030,42 @@ class AgentLoop(AgentProtocol):
         executions keep running while one large result is being
         pretty-printed and spilled to disk.
         """
-        # Fast path: small results don't need thread offload. The
-        # function only touches disk / does heavy JSON work when the
-        # result exceeds either the truncation or spillover threshold,
-        # so cheap pass-throughs stay on the main loop.
+        limit = self._config.max_tool_result_chars
         needs_offload = len(result.content) > 10_000 and not result.is_error
+        
+        upsert_ref = None
+        if self._config.vector_store and limit > 0 and len(result.content) > limit and not result.is_error:
+            # Upsert is an async operation, do it before the sync thread offload
+            try:
+                upsert_ref = await self._config.vector_store.upsert(
+                    session_id=ctx.session_id,
+                    tool_name=tool_name,
+                    content=result.content,
+                )
+            except Exception as e:
+                logger.warning("Vector store upsert failed for %s: %s", tool_name, e)
+
         if not needs_offload:
             return truncate_tool_result(
                 result=result,
                 tool_name=tool_name,
-                max_tool_result_chars=self._config.max_tool_result_chars,
+                max_tool_result_chars=limit,
                 spillover_dir=self._config.spillover_dir,
                 next_spill_filename_fn=self._next_spill_filename,
+                vector_store=self._config.vector_store,
+                session_id=ctx.session_id,
+                _upsert_result=upsert_ref,
             )
         return await asyncio.to_thread(
             truncate_tool_result,
             result=result,
             tool_name=tool_name,
-            max_tool_result_chars=self._config.max_tool_result_chars,
+            max_tool_result_chars=limit,
             spillover_dir=self._config.spillover_dir,
             next_spill_filename_fn=self._next_spill_filename,
+            vector_store=self._config.vector_store,
+            session_id=ctx.session_id,
+            _upsert_result=upsert_ref,
         )
 
     # --- Compaction -----------------------------------------------------------

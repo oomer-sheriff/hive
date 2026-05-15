@@ -198,6 +198,32 @@ class SessionStore:
 
             shutil.rmtree(session_path)
             logger.info(f"Deleted session {session_id}")
+
+            # Also delete from vector store if configured
+            import os
+            milvus_uri = os.environ.get("MILVUS_URI")
+            if milvus_uri:
+                try:
+                    from framework.storage.vector_store import MilvusVectorStore
+                    host = "localhost"
+                    port = 19530
+                    uri_clean = milvus_uri.replace("http://", "").replace("https://", "").split("/")[0]
+                    if ":" in uri_clean:
+                        host, port_str = uri_clean.split(":", 1)
+                        port = int(port_str)
+                    else:
+                        host = uri_clean
+                    
+                    # Call async delete_session from a sync context
+                    store = MilvusVectorStore(host=host, port=port)
+                    # asyncio.run handles the coroutine, but since we're in asyncio.to_thread
+                    # we need to be careful with event loops. 
+                    import asyncio as _asyncio
+                    _asyncio.run(store.delete_session(session_id))
+                    logger.info("Cleared vector store data for session %s", session_id)
+                except Exception as e:
+                    logger.error("Failed to clear vector store data for %s: %s", session_id, e)
+
             return True
 
         return await asyncio.to_thread(_delete)

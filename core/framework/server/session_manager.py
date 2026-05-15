@@ -706,6 +706,7 @@ class SessionManager:
             max_tokens=get_max_tokens(),
             stream_id=worker_name,
             execution_id=worker_name,
+            session_id=storage_session_id,
             identity_prompt=worker_data.get("identity_prompt", ""),
             memory_prompt=worker_data.get("memory_prompt", ""),
             skills_catalog_prompt=worker_data.get("skills_catalog_prompt", ""),

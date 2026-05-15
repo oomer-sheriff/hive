@@ -211,6 +211,9 @@ def truncate_tool_result(
     max_tool_result_chars: int,
     spillover_dir: str | None,
     next_spill_filename_fn: Any,  # Callable[[str], str]
+    vector_store: Any | None = None,  # VectorStore protocol instance
+    session_id: str | None = None,
+    _upsert_result: Any | None = None,  # pre-computed upsert result (for async callers)
 ) -> ToolResult:
     """Persist tool result to file and optionally truncate for context.
 
@@ -295,8 +298,54 @@ def truncate_tool_result(
             is_skill_content=result.is_skill_content,
         )
 
+    # --- Vector store path: semantic retrieval replaces file pointers ---
+    # _upsert_result is pre-computed by the async wrapper in agent_loop.py
+    # (which calls vector_store.upsert() before invoking this sync function).
+    if vector_store is not None and session_id and _upsert_result is not None:
+        limit = max_tool_result_chars
+        if limit > 0 and len(result.content) > limit:
+            # Large result: already indexed in Milvus. Give the LLM a
+            # prose pointer. No file paths, no bracketed tokens.
+            PREVIEW_CAP = 5000
+            metadata_str = ""
+            smart_preview: str | None = None
+            try:
+                parsed_vs = json.loads(result.content)
+                metadata_str = extract_json_metadata(parsed_vs)
+                smart_preview = build_json_preview(parsed_vs, max_chars=PREVIEW_CAP)
+            except (json.JSONDecodeError, TypeError, ValueError):
+                pass
+
+            preview_block = smart_preview if smart_preview is not None else result.content[:PREVIEW_CAP] + "…"
+            header = (
+                f"Tool `{tool_name}` returned {len(result.content):,} characters "
+                f"(too large for context). The full result has been indexed for "
+                f"semantic retrieval (ref: {_upsert_result}). "
+                f"Use semantic_search(query='...') to retrieve relevant parts."
+            )
+            if metadata_str:
+                header += f"\n\nData structure:\n{metadata_str}"
+            header += (
+                "\n\nWARNING: the preview below is a SAMPLE only — do NOT draw counts, totals, or conclusions from it."
+            )
+            content = f"{header}\n\nPreview (truncated):\n{preview_block}"
+            logger.info(
+                "Tool result indexed in Milvus: %s (%d chars, ref=%s)",
+                tool_name, len(result.content), _upsert_result,
+            )
+            return ToolResult(
+                tool_use_id=result.tool_use_id,
+                content=content,
+                is_error=False,
+                image_content=result.image_content,
+                is_skill_content=result.is_skill_content,
+            )
+        # Small result: pass through unchanged (already in context).
+        return result
+
     spill_dir = spillover_dir
     if spill_dir:
+
         spill_path = Path(spill_dir)
         spill_path.mkdir(parents=True, exist_ok=True)
         filename = next_spill_filename_fn(tool_name)

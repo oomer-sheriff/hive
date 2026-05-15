@@ -1,7 +1,8 @@
 """Synthetic tool builders for the event loop.
 
 Factory functions that create ``Tool`` definitions for framework-level
-synthetic tools (set_output, ask_user, escalate, delegate, report_to_parent).
+synthetic tools (set_output, ask_user, escalate, delegate, report_to_parent,
+semantic_search).
 Also includes the ``handle_set_output`` validation logic.
 
 All functions are pure — they receive explicit parameters and return
@@ -385,3 +386,42 @@ def handle_set_output(
         content=f"Output '{key}' set successfully.",
         is_error=False,
     )
+
+
+def build_semantic_search_tool() -> Tool:
+    """Build the synthetic semantic_search tool for vector-store retrieval.
+
+    Registered on the agent's tool list when ``LoopConfig.vector_store``
+    is set. Replaces the need to call ``read_file`` with manual path
+    management — the agent asks a natural-language question and gets back
+    the most relevant text chunks from this session's indexed tool results.
+    """
+    return Tool(
+        name="semantic_search",
+        description=(
+            "Search the indexed tool results from this session by meaning. "
+            "Use this when a previous tool returned a large result that was "
+            "too big to fit in context — ask a natural-language question and "
+            "you will receive the most relevant excerpts. "
+            "For example: semantic_search(query='what were the revenue figures?', top_k=5). "
+            "Do NOT use this for small results already visible in the conversation."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Natural-language question about the indexed tool results.",
+                },
+                "top_k": {
+                    "type": "integer",
+                    "description": "Number of chunks to return (default 5, max 20).",
+                    "default": 5,
+                    "minimum": 1,
+                    "maximum": 20,
+                },
+            },
+            "required": ["query"],
+        },
+    )
+

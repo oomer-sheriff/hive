@@ -1032,6 +1032,7 @@ class ColonyRuntime:
                 dynamic_skills_catalog_provider=_provider,
                 execution_id=worker_id,
                 stream_id=explicit_stream_id or f"worker:{worker_id}",
+                session_id=self._colony_id,
                 task_list_id=_worker_list_id,
                 colony_id=self._colony_id,
                 picked_up_from=_picked_up,
@@ -1301,6 +1302,7 @@ class ColonyRuntime:
             dynamic_skills_catalog_provider=lambda: _overseer_skills_mgr.skills_catalog_prompt,
             execution_id=overseer_id,
             stream_id="overseer",
+            session_id=self._colony_id,
         )
 
         overseer = Worker(

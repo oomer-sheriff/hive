@@ -97,6 +97,11 @@ class LoopConfig:
     # Tool result context management.
     max_tool_result_chars: int = 30_000
     spillover_dir: str | None = None
+    # When set, large tool results are chunked and embedded into Milvus
+    # instead of written to local disk files. The agent receives a
+    # `semantic_search` tool to retrieve relevant chunks on demand.
+    # Value must satisfy the VectorStore protocol (framework.storage.vector_store).
+    vector_store: Any | None = None
 
     # Image retention in conversation history.
     # Screenshots from ``browser_screenshot`` are inlined as base64
