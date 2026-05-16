@@ -546,7 +546,7 @@ try {
     if (Test-Path "pyproject.toml") {
         Write-Host "  Installing workspace packages... " -NoNewline
 
-        $syncOutput = & $UvCmd sync 2>&1
+        $syncOutput = & $UvCmd sync --extra vector 2>&1
         $syncExitCode = $LASTEXITCODE
 
         if ($syncExitCode -eq 0) {
@@ -576,6 +576,30 @@ try {
 
 Write-Host ""
 Write-Ok "All packages installed"
+Write-Host ""
+
+# ============================================================
+# Step 2.1: Start Vector Database (Milvus) via Docker
+# ============================================================
+
+Write-Step -Number "2.1" -Text "Step 2.1: Starting Vector Database (Milvus)..."
+Write-Host "  Checking for Docker... " -NoNewline
+$dockerCmd = Get-Command docker -ErrorAction SilentlyContinue
+if ($dockerCmd) {
+    Write-Ok "ok"
+    Write-Host "  Starting Milvus via docker compose... " -NoNewline
+    $dockerOutput = & docker compose up -d 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        Write-Ok "Milvus started"
+    } else {
+        Write-Warn "docker compose up failed"
+        Write-CommandFailureDetails -Output $dockerOutput -Tail 20
+        Write-Host "    Vector search may not be available." -ForegroundColor DarkGray
+    }
+} else {
+    Write-Warn "Docker not found - skipping Milvus startup"
+    Write-Host "    Vector search will not be available. Install Docker Desktop to enable it." -ForegroundColor DarkGray
+}
 Write-Host ""
 
 # Build frontend (if Node.js is available)
