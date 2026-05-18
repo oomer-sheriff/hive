@@ -1449,6 +1449,77 @@ def register_file_tools(
         limit: Annotated[int, Field(description=READ_FILE_PARAMS["limit"])] = 0,
         hashline: Annotated[bool, Field(description=READ_FILE_PARAMS["hashline"])] = False,
     ) -> str:
+        if path.startswith("s3://"):
+            from framework.config import get_hive_config
+            import os
+            hive_cfg = get_hive_config()
+            s3_endpoint = os.environ.get("S3_ENDPOINT") or os.environ.get("MINIO_ADDRESS") or hive_cfg.get("s3_endpoint")
+            if not s3_endpoint:
+                return f"Error: Cannot read S3 path '{path}' because S3_ENDPOINT is not configured."
+            if not s3_endpoint.startswith("http"):
+                s3_endpoint = f"http://{s3_endpoint}"
+                
+            try:
+                import boto3
+                from botocore.config import Config as BotocoreConfig
+                is_local = "localhost" in s3_endpoint or "127.0.0.1" in s3_endpoint
+                s3_client = boto3.client(
+                    's3',
+                    endpoint_url=s3_endpoint,
+                    aws_access_key_id="minioadmin" if is_local else None,
+                    aws_secret_access_key="minioadmin" if is_local else None,
+                    region_name="us-east-1",
+                    config=BotocoreConfig(signature_version='s3v4')
+                )
+                
+                parts = path[5:].split("/", 1)
+                if len(parts) < 2:
+                    return f"Error: Invalid S3 path '{path}'"
+                bucket_name, key = parts[0], parts[1]
+                
+                response = s3_client.get_object(Bucket=bucket_name, Key=key)
+                raw_bytes = response['Body'].read()
+                content = raw_bytes.decode("utf-8", errors="replace")
+                
+                all_lines = content.splitlines()
+                total_lines = len(all_lines)
+                start_idx = max(0, offset - 1)
+                effective_limit = limit if limit > 0 else MAX_READ_LINES
+                end_idx = min(start_idx + effective_limit, total_lines)
+
+                output_lines = []
+                byte_count = 0
+                truncated_by_bytes = False
+                for i in range(start_idx, end_idx):
+                    line = all_lines[i]
+                    if hashline:
+                        h = compute_line_hash(line)
+                        formatted = f"{i + 1}:{h}|{line}"
+                    else:
+                        if len(line) > MAX_LINE_LENGTH:
+                            line = line[:MAX_LINE_LENGTH] + "..."
+                        formatted = f"{i + 1:>6}\t{line}"
+                    line_bytes = len(formatted.encode("utf-8")) + 1
+                    if byte_count + line_bytes > MAX_OUTPUT_BYTES:
+                        truncated_by_bytes = True
+                        break
+                    output_lines.append(formatted)
+                    byte_count += line_bytes
+
+                result = "\n".join(output_lines)
+
+                lines_shown = len(output_lines)
+                actual_end = start_idx + lines_shown
+                if actual_end < total_lines or truncated_by_bytes:
+                    result += f"\n\n(Showing lines {start_idx + 1}-{actual_end} of {total_lines}."
+                    if truncated_by_bytes:
+                        result += " Truncated by byte budget."
+                    result += f" Use offset={actual_end + 1} to continue reading.)"
+
+                return result
+            except Exception as e:
+                return f"Error reading S3 file: {e}"
+
         try:
             resolved = policy.read_path(path)
         except ValueError as e:

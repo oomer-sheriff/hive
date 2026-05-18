@@ -29,6 +29,7 @@ from framework.host.worker import Worker, WorkerInfo, WorkerResult
 from framework.schemas.goal import Goal
 from framework.storage.concurrent import ConcurrentStorage
 from framework.storage.session_store import SessionStore
+from framework.storage import get_session_store
 
 if TYPE_CHECKING:
     from framework.llm.provider import LLMProvider, Tool
@@ -270,7 +271,7 @@ class ColonyRuntime:
             cache_ttl=self._config.cache_ttl,
             batch_interval=self._config.batch_interval,
         )
-        self._session_store = SessionStore(storage_path_obj)
+        self._session_store = get_session_store(storage_path_obj)
 
         self._event_bus = event_bus or EventBus(max_history=self._config.max_history)
         self._scoped_event_bus = StreamEventBus(self._event_bus, self._colony_id)

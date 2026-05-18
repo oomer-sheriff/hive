@@ -24,6 +24,7 @@ from framework.orchestrator.checkpoint_config import CheckpointConfig
 from framework.orchestrator.orchestrator import ExecutionResult
 from framework.storage.concurrent import ConcurrentStorage
 from framework.storage.session_store import SessionStore
+from framework.storage import get_session_store
 from framework.tracker.runtime_log_store import RuntimeLogStore
 
 if TYPE_CHECKING:
@@ -234,7 +235,7 @@ class AgentHost:
         )
 
         # Initialize SessionStore for unified sessions (always enabled)
-        self._session_store = SessionStore(storage_path_obj)
+        self._session_store = get_session_store(storage_path_obj)
 
         # Initialize shared components
         self._state_manager = SharedBufferManager()
@@ -1078,7 +1079,7 @@ class AgentHost:
         # Secondary graphs get their own SessionStore AND RuntimeLogStore
         # so their sessions and logs don't pollute the worker's directories.
         graph_base = self._session_store.base_path / subpath
-        graph_session_store = SessionStore(graph_base)
+        graph_session_store = get_session_store(graph_base)
         graph_log_store = RuntimeLogStore(graph_base / "runtime_logs")
 
         # Create streams for each entry point

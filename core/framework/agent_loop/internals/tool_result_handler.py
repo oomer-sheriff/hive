@@ -349,7 +349,6 @@ def truncate_tool_result(
     if spill_dir:
 
         spill_path = Path(spill_dir)
-        spill_path.mkdir(parents=True, exist_ok=True)
         filename = next_spill_filename_fn(tool_name)
 
         # Pretty-print JSON content so read_file's line-based
@@ -362,10 +361,62 @@ def truncate_tool_result(
         except (json.JSONDecodeError, TypeError, ValueError):
             pass  # Not JSON — write as-is
 
-        file_path = spill_path / filename
-        file_path.write_text(write_content, encoding="utf-8")
-        # Use absolute path so parent agents can find files from subagents
-        abs_path = str(file_path.resolve())
+        # Check S3 configuration
+        from framework.config import get_hive_config
+        import os
+        hive_cfg = get_hive_config()
+        s3_endpoint = os.environ.get("S3_ENDPOINT") or os.environ.get("MINIO_ADDRESS") or hive_cfg.get("s3_endpoint")
+
+        abs_path = ""
+        if s3_endpoint:
+            if not s3_endpoint.startswith("http"):
+                s3_endpoint = f"http://{s3_endpoint}"
+            
+            bucket_name = "hive-spillovers"
+            s3_key = f"{session_id or 'default'}/{filename}"
+            abs_path = f"s3://{bucket_name}/{s3_key}"
+
+            try:
+                import boto3
+                from botocore.config import Config as BotocoreConfig
+                is_local = "localhost" in s3_endpoint or "127.0.0.1" in s3_endpoint
+                s3_client = boto3.client(
+                    's3',
+                    endpoint_url=s3_endpoint,
+                    aws_access_key_id="minioadmin" if is_local else None,
+                    aws_secret_access_key="minioadmin" if is_local else None,
+                    region_name="us-east-1",
+                    config=BotocoreConfig(signature_version='s3v4')
+                )
+                
+                # Ensure bucket exists
+                try:
+                    s3_client.head_bucket(Bucket=bucket_name)
+                except Exception as e:
+                    if getattr(e, "response", {}).get("Error", {}).get("Code") == "404":
+                        try:
+                            s3_client.create_bucket(Bucket=bucket_name)
+                        except Exception:
+                            pass
+
+                s3_client.put_object(
+                    Bucket=bucket_name,
+                    Key=s3_key,
+                    Body=write_content.encode("utf-8"),
+                    ContentType="application/json" if parsed_json is not None else "text/plain"
+                )
+            except Exception as e:
+                logger.error("Failed to spill tool result to S3 (%s): %s", abs_path, e)
+                # Fallback to local disk
+                spill_path.mkdir(parents=True, exist_ok=True)
+                file_path = spill_path / filename
+                file_path.write_text(write_content, encoding="utf-8")
+                abs_path = str(file_path.resolve())
+        else:
+            spill_path.mkdir(parents=True, exist_ok=True)
+            file_path = spill_path / filename
+            file_path.write_text(write_content, encoding="utf-8")
+            abs_path = str(file_path.resolve())
 
         if limit > 0 and len(result.content) > limit:
             # Large result: build a small, metadata-rich preview so the
@@ -403,7 +454,7 @@ def truncate_tool_result(
 
             content = f"{header}\n\nPreview (truncated):\n{preview_block}"
             logger.info(
-                "Tool result spilled to file: %s (%d chars → %s)",
+                "Tool result spilled to file/S3: %s (%d chars → %s)",
                 tool_name,
                 len(result.content),
                 abs_path,
@@ -424,10 +475,10 @@ def truncate_tool_result(
             # aren't advertised in the LLM-visible message.
             content = result.content
             logger.info(
-                "Tool result saved to file: %s (%d chars → %s, no trailer)",
+                "Tool result saved to file/S3: %s (%d chars → %s, no trailer)",
                 tool_name,
                 len(result.content),
-                filename,
+                abs_path,
             )
 
         return ToolResult(
