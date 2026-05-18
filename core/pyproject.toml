@@ -27,6 +27,9 @@ vector = [
   "pymilvus>=2.4.0",
   "sentence-transformers>=3.0",
 ]
+redis = [
+  "redis>=5.0.0",
+]
 
 [project.scripts]
 hive = "framework.cli:main"

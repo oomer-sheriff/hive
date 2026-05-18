@@ -206,6 +206,35 @@ class AgentEvent:
             d["run_id"] = self.run_id
         return d
 
+    @classmethod
+    def from_dict(cls, d: dict) -> "AgentEvent":
+        """Reconstruct an AgentEvent from a dictionary."""
+        # Convert timestamp string back to datetime
+        ts_str = d.get("timestamp")
+        if ts_str:
+            try:
+                ts = datetime.fromisoformat(ts_str)
+            except ValueError:
+                ts = datetime.now()
+        else:
+            ts = datetime.now()
+
+        # Parse EventType
+        type_val = d.get("type")
+        event_type = EventType(type_val) if type_val else EventType.CUSTOM
+
+        return cls(
+            type=event_type,
+            stream_id=d.get("stream_id", ""),
+            node_id=d.get("node_id"),
+            execution_id=d.get("execution_id"),
+            data=d.get("data", {}),
+            timestamp=ts,
+            correlation_id=d.get("correlation_id"),
+            colony_id=d.get("colony_id"),
+            run_id=d.get("run_id"),
+        )
+
 
 # Type for event handlers
 EventHandler = Callable[[AgentEvent], Awaitable[None]]

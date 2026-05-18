@@ -196,6 +196,8 @@ class SessionManager:
         Internal helper — use create_session() or create_session_with_worker_colony().
         """
         from framework.host.event_bus import EventBus
+        from framework.config import get_hive_config
+        import os
 
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         resolved_id = session_id or f"session_{ts}_{uuid.uuid4().hex[:8]}"
@@ -206,7 +208,24 @@ class SessionManager:
 
         # Session owns these — shared with queen and worker
         llm = self.build_llm(model=model)
-        event_bus = EventBus()
+        
+        hive_cfg = get_hive_config()
+        redis_uri = os.environ.get("REDIS_URI") or hive_cfg.get("redis_uri")
+        
+        if redis_uri:
+            try:
+                from framework.host.redis_event_bus import RedisEventBus
+                event_bus = RedisEventBus(redis_uri=redis_uri, session_id=resolved_id)
+                await event_bus.start()
+            except ImportError:
+                logger.warning("REDIS_URI is set but redis is not installed. Falling back to local EventBus. Run `uv sync --extra redis`")
+                event_bus = EventBus()
+            except Exception as e:
+                logger.error("Failed to initialize RedisEventBus: %s", e)
+                event_bus = EventBus()
+        else:
+            event_bus = EventBus()
+
 
         session = Session(
             id=resolved_id,
