@@ -578,9 +578,9 @@ Rules:
 
 async def _read_conversation_parts(session_dir: Path) -> list[dict[str, Any]]:
     """Read conversation parts from the queen session directory."""
-    from framework.storage.conversation_store import FileConversationStore
+    from framework.storage import get_conversation_store
 
-    store = FileConversationStore(session_dir / "conversations")
+    store = get_conversation_store(session_dir.name, session_dir / "conversations")
     return await store.read_parts()
 
 

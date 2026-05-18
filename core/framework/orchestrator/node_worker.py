@@ -602,9 +602,8 @@ class NodeWorker:
 
             conv_store = None
             if gc.storage_path:
-                from framework.storage.conversation_store import FileConversationStore
-
-                conv_store = FileConversationStore(base_path=gc.storage_path / "conversations")
+                from framework.storage import get_conversation_store
+                conv_store = get_conversation_store(gc.execution_id or self.node_spec.id, gc.storage_path / "conversations")
 
             spillover = str(gc.storage_path / "data") if gc.storage_path else None
             lc = gc.loop_config

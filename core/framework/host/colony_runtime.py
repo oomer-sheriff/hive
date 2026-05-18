@@ -977,7 +977,8 @@ class ColonyRuntime:
                 input_data=input_data,
             )
 
-            worker_conv_store = FileConversationStore(worker_storage / "conversations")
+            from framework.storage import get_conversation_store
+            worker_conv_store = get_conversation_store(worker_id, worker_storage / "conversations")
 
             # AgentLoop takes bus/judge/config/executor at construction;
             # LLM, tools, stream_id, execution_id all come from the
@@ -1270,15 +1271,15 @@ class ColonyRuntime:
             raise RuntimeError("start_overseer requires the ColonyRuntime to be running (call start() first)")
 
         from framework.agent_loop.agent_loop import AgentLoop
-        from framework.storage.conversation_store import FileConversationStore
-
+        from framework.storage import get_conversation_store
+        
         overseer_id = f"overseer:{self._colony_id}"
 
         # The overseer's conversation lives at the colony session root:
         # {colony_session}/conversations/. Workers get their own sub-dirs
         # under workers/{worker_id}/; the overseer is the root occupant.
         self._storage_path.mkdir(parents=True, exist_ok=True)
-        overseer_conv_store = FileConversationStore(self._storage_path / "conversations")
+        overseer_conv_store = get_conversation_store(self._colony_id, self._storage_path / "conversations")
         agent_loop = AgentLoop(
             event_bus=self._scoped_event_bus,
             tool_executor=self._tool_executor,

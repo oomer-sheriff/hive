@@ -2402,13 +2402,13 @@ def register_queen_lifecycle_tools(
         # the live NodeConversation, which is local to the agent loop.
         from framework.agent_loop.conversation import Message
         from framework.agents.queen import incubating_evaluator
-        from framework.storage.conversation_store import FileConversationStore
+        from framework.storage import get_conversation_store
 
         queen_dir = getattr(session, "queen_dir", None)
         messages: list = []
         if queen_dir is not None and (queen_dir / "conversations").exists():
             try:
-                store = FileConversationStore(queen_dir / "conversations")
+                store = get_conversation_store(session.id, queen_dir / "conversations")
                 raw_parts = await store.read_parts()
                 for part in raw_parts:
                     try:

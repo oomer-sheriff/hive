@@ -771,10 +771,9 @@ class Orchestrator:
             # Create a FileConversationStore if a storage path is available
             conv_store = None
             if self._storage_path:
-                from framework.storage.conversation_store import FileConversationStore
-
+                from framework.storage import get_conversation_store
                 store_path = self._storage_path / "conversations"
-                conv_store = FileConversationStore(base_path=store_path)
+                conv_store = get_conversation_store(self._run_id or self._execution_id, store_path)
 
             # Auto-configure spillover directory for large tool results.
             # When a tool result exceeds max_tool_result_chars, the full

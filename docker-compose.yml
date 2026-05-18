@@ -63,8 +63,11 @@ services:
   redis:
     container_name: hive-redis
     image: redis:7-alpine
+    command: redis-server --appendonly yes
     ports:
       - "6379:6379"
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -74,3 +77,6 @@ services:
 networks:
   default:
     name: hive-network
+
+volumes:
+  redis_data:

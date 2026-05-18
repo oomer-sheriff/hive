@@ -952,7 +952,8 @@ async def create_queen(
                 hooks=lc.get("hooks", {}),
             )
 
-            conversation_store = FileConversationStore(queen_dir / "conversations")
+            from framework.storage import get_conversation_store
+            conversation_store = get_conversation_store(session.id, queen_dir / "conversations")
 
             agent_loop = AgentLoop(
                 event_bus=session.event_bus,

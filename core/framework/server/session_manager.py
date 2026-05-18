@@ -544,7 +544,7 @@ class SessionManager:
         from framework.agent_loop.types import AgentContext, AgentSpec
         from framework.orchestrator.graph_executor import GraphExecutor
         from framework.schemas.goal import Goal
-        from framework.storage.conversation_store import FileConversationStore
+        from framework.storage import get_conversation_store
         from framework.tracker.decision_tracker import DecisionTracker
 
         worker_config_path = agent_path / f"{worker_name}.json"
@@ -577,7 +577,7 @@ class SessionManager:
             colony_conv = agent_path / "conversations"
             if colony_conv.exists():
                 shutil.copytree(colony_conv, worker_conv_dir)
-        conversation_store = FileConversationStore(worker_conv_dir)
+        conversation_store = get_conversation_store(session.id, worker_conv_dir)
 
         # Build AgentSpec from worker config
         spec = AgentSpec(
